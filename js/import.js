@@ -7,6 +7,25 @@ import { readPhoto, resolveDate } from './extract.js';
 import { toBlocks } from './layout.js';
 import { today } from './ui.js';
 
+// 읽은 글을 페이지로 만든다. 여러 날이 적힌 위클리는 하루씩 나누고, 아니면 한 페이지로 둔다.
+export function splitByDay(page, { date, paragraphs }) {
+  const blocks = toBlocks(paragraphs), done = { photo: null, extraction: { state: 'done' } };
+  const byDay = new Map();
+  // 날짜 칸을 알 수 없는 문단은 바로 앞 문단과 같은 날로 본다.
+  let day = paragraphs.map(p => resolveDate(p.day, page.date)).find(Boolean);
+  paragraphs.forEach((p, i) => {
+    day = resolveDate(p.day, page.date) || day;
+    byDay.set(day, [...(byDay.get(day) || []), blocks[i]]);
+  });
+  if (byDay.size > 1) {
+    const sheetId = crypto.randomUUID();
+    return [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([on, own], i) =>
+      ({ ...page, ...done, id: crypto.randomUUID(), date: on, dateFrom: 'text', blocks: own, sheetId, createdAt: page.createdAt + i }));
+  }
+  const read = page.dateFrom === 'user' ? null : resolveDate(date, page.date) || day;
+  return [{ ...page, ...done, blocks, ...(read && { date: read, dateFrom: 'text' }) }];
+}
+
 export function createImporter(store, onChange) {
   const running = new Set();
   let queue = Promise.resolve();
@@ -20,11 +39,8 @@ export function createImporter(store, onChange) {
       const read = await readPhoto(photo, key);
       usage = read.usage;
       if (!read.paragraphs.length) throw new Error('이 사진에서 글을 찾지 못했습니다.');
-      const blocks = toBlocks(read.paragraphs);
-      await store.updatePage(id, page => {
-        const date = page.dateFrom === 'user' ? null : resolveDate(read.date, page.date);
-        return { ...page, blocks, photo: null, extraction: { state: 'done' }, ...(date && { date, dateFrom: 'text' }) };
-      });
+      const pages = await store.replacePage(id, page => splitByDay(page, read));
+      return pages?.length;
     } catch (error) {
       usage ||= error.usage;
       console.error(error);
@@ -38,7 +54,7 @@ export function createImporter(store, onChange) {
   function start(id) {
     if (running.has(id)) return;
     running.add(id);
-    queue = queue.then(() => extract(id)).catch(console.error).then(() => { running.delete(id); return onChange(id); }).catch(console.error);
+    queue = queue.then(() => extract(id)).catch(console.error).then(count => { running.delete(id); return onChange(id, count); }).catch(console.error);
   }
 
   return {

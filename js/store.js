@@ -6,16 +6,18 @@
 //   addPage(page, photo?)       새 페이지를 넣는다. 사진이 있으면 함께 저장한다
 //   updatePage(id, change)      저장된 최신 페이지를 change(page)의 결과로 바꾼다. 없으면 undefined
 //                               결과의 photo가 null이면 저장된 사진도 함께 지운다
+//   replacePage(id, change)     updatePage와 같되 change가 페이지 목록을 돌려준다. 첫 페이지가 id를 이어받고 나머지는 새로 들어간다
 //   getPhoto(id)                아직 글자를 읽지 못한 사진 { blob, w, h }
 //   getSetting(name), setSetting(name, value)   이 휴대폰에만 두는 설정(API 키). 백업에 넣지 않는다
 //   addUsage(entry), listUsage()                AI 사용료 기록
 //
-// 페이지: { id, date: 'YYYY-MM-DD', dateFrom, noteType, blocks, photo, extraction, createdAt, updatedAt }
+// 페이지: { id, date: 'YYYY-MM-DD', dateFrom, noteType, blocks, photo, extraction, sheetId, createdAt, updatedAt }
 //   dateFrom    날짜의 출처. 'today' | 'photo' | 'text' | 'user'
 //   blocks      [{ id, text, size: 'large' | 'medium' | 'small', place }]. 놓인 순서대로 둔다
 //     place     직접 옮긴 자리(ticket4). null이면 위에서부터 순서대로 흐르는 글
 //   photo       글자를 읽을 사진의 크기 { w, h }. 다 읽으면 사진을 지우고 null이 된다
 //   extraction  글자 추출 상태 { state: 'pending' | 'failed' | 'done', message }. 타이핑한 페이지는 null
+//   sheetId     위클리처럼 여러 날이 적힌 사진 한 장을 하루씩 나눴을 때, 같은 사진에서 나온 페이지끼리 같은 값. 아니면 null
 
 const DB_NAME = 'my-diary';
 const DB_VERSION = 2;
@@ -30,6 +32,7 @@ export function newPage(date, fields = {}) {
     blocks: [{ id: crypto.randomUUID(), text: '', size: 'medium', place: null }],
     photo: null,
     extraction: null,
+    sheetId: null,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     ...fields,
@@ -98,17 +101,20 @@ export async function openStore() {
       return done;
     },
 
-    async updatePage(id, change) {
+    async replacePage(id, change) {
       const tx = await transaction(['pages', 'photos'], 'readwrite'), done = finished(tx), pages = tx.objectStore('pages');
       let saved;
-      pages.get(id).onsuccess = event => {
-        if (!event.target.result) return;
-        saved = { ...change(event.target.result), id, updatedAt: Date.now() };
-        pages.put(saved);
-        if (event.target.result.photo && !saved.photo) tx.objectStore('photos').delete(id);
+      pages.get(id).onsuccess = ({ target: { result: old } }) => {
+        if (!old) return;
+        saved = change(old).map((page, i) => ({ ...page, id: i ? page.id : id, updatedAt: Date.now() }));
+        for (const page of saved) pages.put(page);
+        if (old.photo && !saved[0].photo) tx.objectStore('photos').delete(id);
       };
       await done;
       return saved;
+    },
+    async updatePage(id, change) {
+      return (await this.replacePage(id, page => [change(page)]))?.[0];
     },
 
     async getPhoto(id) {

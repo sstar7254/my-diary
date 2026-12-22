@@ -7,6 +7,7 @@ const app = document.getElementById('app');
 let store, importer;
 let editor = null; // 지금 열린 페이지 화면. save()로 남은 글을 저장하고 close()로 닫는다.
 let turn = 0;      // 화면을 빠르게 오갈 때 늦게 끝난 이전 화면을 버린다.
+let news = '';     // 목록에 한 번 보여줄 소식
 
 // ---------- 목록 ----------
 function installHint() {
@@ -60,9 +61,11 @@ async function showList(mine) {
   app.className = 'list';
   app.replaceChildren(
     el('header', {}, el('h1', {}, 'my-diary'), el('a', { href: '#/settings' }, '설정')),
+    ...(news ? [el('p', { className: 'hint', role: 'status' }, news)] : []),
     installHint(),
     ...(days.length ? days : [el('p', { className: 'empty' }, '아직 쓴 페이지가 없습니다.')]),
     el('nav', { className: 'actions' }, uploadButton(), el('a', { className: 'button', href: '#/new' }, '새 페이지')));
+  news = '';
 }
 
 // ---------- 설정 ----------
@@ -141,6 +144,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) edito
 openStore().then(opened => {
   store = opened;
   // 글자 읽기가 끝나면 그 페이지나 목록을 보고 있을 때만 화면을 새로 그린다.
-  importer = createImporter(store, id => { if (editor ? editor.id === id : app.className === 'list') return route(); });
+  importer = createImporter(store, (id, count) => {
+    if (count > 1) news = `사진 한 장을 날짜별로 ${count}개 페이지로 나눴습니다.`;
+    if (editor?.id === id && count > 1) location.hash = '#/'; // 나뉜 날짜들을 목록에서 보여준다
+    else if (editor ? editor.id === id : app.className === 'list') return route();
+  });
   return importer.tidy().catch(console.error).then(route);
 }).catch(fail);
