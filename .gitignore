@@ -1,0 +1,8 @@
+# 일기 사진, 시험 결과, 키는 저장소에 두지 않는다
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+result-*.json
+.env*

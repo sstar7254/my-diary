@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 이 페이지는 api.anthropic.com 말고는 어디에도 데이터를 보낼 수 없다 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src https://api.anthropic.com; base-uri 'none'; form-action 'none'">
+<title>my-diary 인식 사전 시험</title>
+<style>
+:root{--ink:#26231f;--sub:#6d675f;--line:#ddd7cd;--bg:#f7f4ee;--card:#fff;--large:#b3261e;--medium:#1f5fa8;--small:#2c7a3f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Malgun Gothic",system-ui,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:0 0 12px} p{margin:0 0 10px}
+.sub{color:var(--sub);font-size:13px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-top:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:10px}
+input,select,button,textarea{font:inherit;color:inherit}
+input[type=password],input[type=text],input[type=number],select,textarea{border:1px solid #b9b2a6;border-radius:5px;padding:5px 8px;background:#fff}
+button{border:1px solid #8c857a;border-radius:5px;background:#fff;padding:6px 14px;cursor:pointer}
+button.main{background:var(--ink);color:#fff;border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--medium);outline-offset:2px}
+.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;border:1px solid var(--line);line-height:0;overflow:hidden}
+.stage img{width:100%;display:block}
+.stage.text img{opacity:.12}
+.box{position:absolute;border:2px solid;line-height:1.2;white-space:pre;overflow:visible}
+.box b{position:absolute;left:-2px;top:-17px;font-size:11px;line-height:15px;color:#fff;padding:0 4px}
+.large{border-color:var(--large)} .large b{background:var(--large)}
+.medium{border-color:var(--medium)} .medium b{background:var(--medium)}
+.small{border-color:var(--small)} .small b{background:var(--small)}
+.stage:not(.text) .box span{display:none}
+textarea{width:100%;min-height:300px;resize:vertical;line-height:1.7}
+.diff{white-space:pre-wrap;border:1px solid var(--line);border-radius:5px;padding:8px;max-height:280px;overflow:auto}
+del{background:#f8d7d4;color:#8c1d18} ins{background:#d8eedd;color:#1c5a2c;text-decoration:none}
+.scroll{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;white-space:nowrap}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+.err{color:var(--large)} #status{white-space:pre-wrap}
+/* 16px보다 작으면 아이폰이 입력할 때 화면을 확대한다 */
+@media(max-width:820px){input,select,textarea{font-size:16px;max-width:100%}main{padding:16px 10px 60px}section{padding:12px}}
+</style>
+</head>
+<body><main>
+<h1>my-diary 인식 사전 시험</h1>
+<p class="sub">사진은 이 브라우저에서 줄인 뒤 Anthropic API로만 보냅니다. API 키는 저장하지 않으며 창을 닫으면 사라집니다.</p>
+
+<section>
+<h2>1. 추출하기</h2>
+<div class="row"><label>API 키 <input type="password" id="key" autocomplete="off" size="36"></label>
+<label>사진 <input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple></label></div>
+<div class="row" id="models"></div>
+<div class="row"><label>생각 깊이(effort) <select id="effort"><option>low</option><option selected>medium</option><option>high</option></select></label>
+<button class="main" id="run" disabled>추출 시작</button><span id="plan" class="sub"></span></div>
+<div id="status" class="sub" role="status"></div>
+</section>
+
+<section id="review" hidden>
+<h2>2. 확인하기</h2>
+<div class="row"><label>사진 <select id="photo"></select></label><label>모델 <select id="model"></select></label>
+<label><input type="checkbox" id="asText"> 글자로 배치해 보기</label>
+<span class="sub">큰 글씨 빨강, 보통 파랑, 작은 글씨 초록</span></div>
+<div class="cols">
+<div><div class="stage" id="stage"></div></div>
+<div>
+<div class="row"><label>위치와 크기 <select id="rating"><option value="">평가 전</option><option>그대로 씀</option><option>조금 다듬음</option><option>못 씀</option></select></label>
+<span>읽은 날짜: <strong id="gotDate"></strong></span></div>
+<p><strong>정답</strong> <span class="sub">사진을 보고 실제로 쓴 그대로 적습니다. 문단 사이는 한 줄 비웁니다.</span></p>
+<div class="row"><button id="fill">지금 모델 결과로 채우기</button><label>실제 날짜 <input type="text" id="trueDate" placeholder="YYYY-MM-DD, 없으면 없음" size="22"></label></div>
+<textarea id="truth" aria-label="정답"></textarea>
+<div class="row"><label><input type="checkbox" id="done"> 사진과 대조해 정답을 확정함</label></div>
+<p><strong>차이</strong> <span class="sub" id="score"></span></p>
+<div class="diff" id="diff"></div>
+</div></div>
+</section>
+
+<section id="summary" hidden>
+<h2>3. 비교하기</h2>
+<div class="row"><label>한 달에 올릴 장수 <input type="number" id="monthly" value="30" min="1" style="width:80px"></label>
+<button id="copy">표 복사(마크다운)</button><button id="save">결과 저장</button>
+<label>저장한 결과 불러오기 <input type="file" id="load" accept="application/json"></label></div>
+<p class="sub">오타는 띄어쓰기와 줄바꿈을 뺀 글자 기준입니다. 복사한 표에는 일기 글과 파일 이름이 들어가지 않지만, 저장한 결과 파일에는 일기 글이 들어 있습니다.</p>
+<div class="scroll" id="tables"></div>
+</section>
+</main>
+<script>
+'use strict';
+// 가격: 100만 토큰당 미국 달러 (platform.claude.com 가격표, 2026-12-22 확인)
+const MODELS = {
+  'claude-opus-5-6':   {name:'Opus 5.6',   input:4,   output:20},
+  'claude-sonnet-5-6': {name:'Sonnet 5.6', input:2,   output:10},
+  'claude-haiku-5-5':  {name:'Haiku 5.5',  input:0.1, output:0.5},
+};
+const MAX_EDGE = 2576, MAX_TOKENS = 4784; // 세 모델 모두 고해상도 등급
+const SIZE = {large:'큰', medium:'보통', small:'작은'};
+const str = {type:'string'}, int = {type:'integer'};
+const obj = p => ({type:'object', properties:p, required:Object.keys(p), additionalProperties:false});
+const SCHEMA = obj({
+  date: {anyOf:[str, {type:'null'}]},
+  paragraphs: {type:'array', items: obj({
+    lines: {type:'array', items:str},
+    size: {type:'string', enum:['large','medium','small']},
+    x1:int, y1:int, x2:int, y2:int})},
+});
+const instruction = (w, h) => `이 사진은 한국어로 손글씨를 쓴 다이어리 페이지다. 이미지 크기는 ${w}x${h}픽셀이다. 손으로 쓴 글을 옮겨 적고 각 문단의 위치를 표시하라.
+
+- 쓰인 그대로 옮긴다. 맞춤법, 띄어쓰기, 어색한 표현을 고치지 않는다. 읽을 수 없는 글자는 한 글자마다 □로 적는다.
+- 서로 떨어져 있거나 글자 크기가 다른 글 덩어리는 다른 문단으로 나눈다. 문단은 사람이 읽는 순서로 놓는다.
+- lines에는 종이에서 줄이 바뀐 곳마다 나눈 줄을 넣는다.
+- x1, y1, x2, y2는 그 문단의 손글씨를 딱 맞게 감싸는 상자의 왼쪽 위와 오른쪽 아래 모서리이며, 이 이미지의 절대 픽셀 좌표다.
+- size는 이 페이지 안에서 비교한 글자 크기다. 본문은 medium, 제목처럼 뚜렷이 큰 글씨는 large, 메모처럼 뚜렷이 작은 글씨는 small이다.
+- date는 페이지에 적힌 작성 날짜를 YYYY-MM-DD로 적는다. 연도가 없으면 MM-DD로 적고, 날짜가 없으면 null이다. 추측하지 않는다.
+- 그림, 스티커, 인쇄된 줄과 칸은 옮기지 않는다.`;
+
+// ---------- 계산 ----------
+const pyRound = x => { const f = Math.floor(x), d = x - f; return d > .5 || (d === .5 && f % 2) ? f + 1 : f; };
+function resizedSize(w, h, edge = MAX_EDGE, tokens = MAX_TOKENS) {
+  const c = n => Math.ceil(n / 28);
+  const fits = (a, b) => c(a) * 28 <= edge && c(b) * 28 <= edge && c(a) * c(b) <= tokens;
+  if (fits(w, h)) return [w, h];
+  if (h > w) return resizedSize(h, w, edge, tokens).reverse();
+  const aspect = w / h; let lo = 1, hi = w;
+  while (lo + 1 < hi) { const m = (lo + hi) >> 1; if (fits(m, Math.max(pyRound(m / aspect), 1))) lo = m; else hi = m; }
+  return [lo, Math.max(pyRound(lo / aspect), 1)];
+}
+const chars = s => [...s.normalize('NFC').replace(/\s/g, '')];
+// 글자 단위 편집: [종류, 글자] 목록. '=' 같음, '-' 정답에만 있음, '+' 결과에만 있음, '~' 다른 글자로 읽음
+function align(truth, got) {
+  const a = chars(truth), b = chars(got), n = a.length, m = b.length, W = m + 1;
+  const d = new Uint32Array((n + 1) * W);
+  for (let i = 0; i <= n; i++) d[i * W] = i;
+  for (let j = 0; j <= m; j++) d[j] = j;
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+    d[i*W+j] = Math.min(d[(i-1)*W+j-1] + (a[i-1] !== b[j-1]), d[(i-1)*W+j] + 1, d[i*W+j-1] + 1);
+  const ops = []; let i = n, j = m;
+  while (i || j) {
+    if (i && j && d[i*W+j] === d[(i-1)*W+j-1] + (a[i-1] !== b[j-1])) { i--; j--; ops.push(a[i] === b[j] ? ['=', a[i]] : ['~', a[i], b[j]]); }
+    else if (i && d[i*W+j] === d[(i-1)*W+j] + 1) ops.push(['-', a[--i]]);
+    else ops.push(['+', b[--j]]);
+  }
+  return {distance: d[n*W+m], ops: ops.reverse()};
+}
+const splitParas = t => t.split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
+// 모델마다 문단 순서가 다를 수 있어, 결과 문단을 정답 순서에 맞춰 다시 놓은 거리도 잰다.
+function compare(truth, paras) {
+  const got = paras.map(p => p.lines.join('\n'));
+  const flat = align(truth, got.join('\n'));
+  const T = splitParas(truth), pairs = [];
+  got.forEach((g, i) => T.forEach((t, k) => {
+    const max = Math.max(chars(g).length, chars(t).length) || 1;
+    pairs.push([align(t, g).distance / max, i, k]);
+  }));
+  pairs.sort((x, y) => x[0] - y[0]);
+  const place = got.map(() => null), used = new Set();
+  for (const [r, i, k] of pairs) if (r < .6 && place[i] === null && !used.has(k)) { place[i] = k; used.add(k); }
+  let last = -1; got.forEach((_, i) => { if (place[i] === null) place[i] = last + .5; else last = place[i]; });
+  const order = got.map((_, i) => i).sort((x, y) => place[x] - place[y] || x - y);
+  const sorted = align(truth, order.map(i => got[i]).join('\n'));
+  const moved = sorted.distance < flat.distance;
+  const best = moved ? sorted : flat;
+  const lines = s => s.split('\n').filter(l => l.trim()).length;
+  return {errors: best.distance, ops: best.ops, total: chars(truth).length, orderOk: !moved,
+          truthLines: lines(truth), gotLines: lines(got.join('\n'))};
+}
+const cost = (id, u) => (u.input_tokens * MODELS[id].input + u.output_tokens * MODELS[id].output) / 1e6;
+
+// ---------- 상태 ----------
+// photos: {name, url, blob, w, h, truth, trueDate, done, results:{모델:{data, usage, ms, rating, effort} | {error}}}
+let photos = [], busy = false, dirty = false;
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+for (const [id, m] of Object.entries(MODELS)) $('models').append(el('label', {}, el('input', {type:'checkbox', value:id, checked:true, onchange:plan}), ' ' + m.name));
+const chosen = () => [...$('models').querySelectorAll('input:checked')].map(x => x.value);
+const todo = () => photos.filter(p => p.blob).flatMap(p => chosen().filter(m => !p.results[m]?.data).map(m => [p, m]));
+function plan() {
+  const n = todo().length;
+  $('plan').textContent = photos.length ? `${n}번 호출 예정 (이미 끝난 결과는 건너뜀)` : '';
+  $('run').disabled = busy || !n || !$('key').value.trim();
+}
+const say = (t, bad) => { $('status').textContent = t; $('status').className = bad ? 'err' : 'sub'; };
+
+// HEIC는 아이폰 Safari가 JPG로 바꿔 주거나 직접 연다. createImageBitmap이 못 열면 img로 한 번 더 시도한다.
+async function decode(f) {
+  try { const b = await createImageBitmap(f); return {src:b, w:b.width, h:b.height, free:() => b.close()}; }
+  catch {
+    const img = new Image(), url = URL.createObjectURL(f); img.src = url;
+    try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); throw e; }
+    return {src:img, w:img.naturalWidth, h:img.naturalHeight, free:() => URL.revokeObjectURL(url)};
+  }
+}
+async function addFiles(files) {
+  const failed = [];
+  for (const f of files) {
+    let d; try { d = await decode(f); } catch { failed.push(f.name); continue; }
+    const [w, h] = resizedSize(d.w, d.h);
+    const c = el('canvas', {width:w, height:h}), g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high'; g.drawImage(d.src, 0, 0, w, h); d.free();
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .92)); // 다시 저장하면서 촬영 위치 정보도 빠진다
+    // 아이폰에서 바로 찍은 사진은 이름이 모두 image.jpg일 수 있어 이름만으로 같은 사진이라고 보지 않는다.
+    const id = `${f.name}|${f.size}|${f.lastModified}`;
+    if (photos.some(p => p.id === id)) continue;
+    const old = photos.find(p => !p.blob && p.name === f.name && p.w === w && p.h === h); // 불러온 결과에 사진을 다시 붙인다
+    const p = old || {name:f.name, truth:'', trueDate:'', done:false, results:{}};
+
+    Object.assign(p, {id, w, h, blob, url:URL.createObjectURL(blob)});
+    if (!old) photos.push(p);
+  }
+  say(failed.length ? `열지 못한 사진: ${failed.join(', ')}\nPC 브라우저는 HEIC를 열지 못합니다. 아이폰 Safari에서 올리면 변환 없이 됩니다.` : `${photos.length}장 준비됨`, failed.length);
+  plan(); refresh();
+}
+const base64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
+
+async function extract(p, model, key, effort) {
+  const t0 = performance.now();
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method:'POST',
+    headers:{'content-type':'application/json', 'x-api-key':key, 'anthropic-version':'2026-10-21', 'anthropic-dangerous-direct-browser-access':'true'},
+    body: JSON.stringify({model, max_tokens:16000, output_config:{effort, format:{type:'json_schema', schema:SCHEMA}},
+      messages:[{role:'user', content:[
+        {type:'image', source:{type:'base64', media_type:'image/jpeg', data:await base64(p.blob)}, transformations:{oversized_image:'error'}},
+        {type:'text', text:instruction(p.w, p.h)}]}]}),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(`${res.status} ${body.error?.message || res.statusText}`), {status:res.status});
+  const usage = {input_tokens:body.usage.input_tokens, output_tokens:body.usage.output_tokens};
+  if (body.stop_reason !== 'end_turn') throw Object.assign(new Error(`응답이 완성되지 않음 (${body.stop_reason})`), {usage});
+  const data = JSON.parse(body.content.filter(b => b.type === 'text').at(-1).text);
+  return {data, usage, effort, ms:Math.round(performance.now() - t0), rating:''};
+}
+async function run() {
+  const jobs = todo(), key = $('key').value.trim(), effort = $('effort').value;
+  busy = true; plan(); let i = 0, spent = 0; const errors = [];
+  for (const [p, m] of jobs) {
+    const label = `사진${photos.indexOf(p) + 1} · ${MODELS[m].name}`;
+    say(`${++i}/${jobs.length} ${label} 추출 중`);
+    try { p.results[m] = await extract(p, m, key, effort); spent += cost(m, p.results[m].usage); dirty = true; }
+    catch (e) {
+      p.results[m] = {error:e.message}; errors.push(`${label}: ${e.message}`);
+      if (e.usage) spent += cost(m, e.usage);
+      if (e.status === 401 || e.status === 403) break; // 키 문제면 나머지도 실패한다
+    }
+    refresh();
+  }
+  busy = false; plan(); refresh();
+  say(`끝남. 이번에 쓴 비용 $${spent.toFixed(4)}. 창을 닫거나 다른 앱을 오래 쓰면 결과가 사라질 수 있으니 결과 저장을 눌러 두세요.` + (errors.length ? `\n실패 ${errors.length}건 (다시 누르면 실패한 것만 부름)\n${errors.join('\n')}` : ''), errors.length);
+}
+
+// ---------- 화면 ----------
+const cur = () => { const p = photos[+$('photo').value || 0]; return [p, p?.results[$('model').value]]; };
+function options(sel, list) { const v = sel.value; sel.replaceChildren(...list.map(([value, text]) => el('option', {value}, text))); if (list.some(x => String(x[0]) === v)) sel.value = v; }
+function refresh() {
+  $('review').hidden = $('summary').hidden = !photos.length; if (!photos.length) return;
+  options($('photo'), photos.map((p, i) => [i, `사진${i + 1} (${p.name})`]));
+  options($('model'), Object.entries(MODELS).map(([id, m]) => [id, m.name]));
+  show();
+}
+function show() {
+  const [p, r] = cur(), stage = $('stage'), d = r?.data;
+  stage.className = 'stage' + ($('asText').checked ? ' text' : '');
+  stage.replaceChildren(); stage.style.aspectRatio = `${p.w} / ${p.h}`;
+  if (p.url) stage.append(el('img', {src:p.url, alt:'다이어리 사진'}));
+  const scale = stage.clientWidth / p.w;
+  (d?.paragraphs || []).forEach((q, i) => {
+    const clamp = (v, max) => Math.min(Math.max(v, 0), max);
+    const [x1, x2, y1, y2] = [clamp(q.x1, p.w), clamp(q.x2, p.w), clamp(q.y1, p.h), clamp(q.y2, p.h)];
+    const span = el('span', {}, q.lines.join('\n')), b = el('div', {className:`box ${q.size}`}, el('b', {}, `${i + 1} ${SIZE[q.size]}`), span);
+    Object.assign(b.style, {left:x1/p.w*100 + '%', top:y1/p.h*100 + '%', width:Math.max(x2-x1,0)/p.w*100 + '%', height:Math.max(y2-y1,0)/p.h*100 + '%'});
+    span.style.fontSize = Math.max((y2 - y1) * scale / Math.max(q.lines.length, 1) / 1.2, 4) + 'px';
+    stage.append(b);
+  });
+  $('gotDate').textContent = d ? d.date ?? '없음' : r?.error ? `실패: ${r.error}` : '결과 없음';
+  $('rating').value = r?.rating || ''; $('rating').disabled = $('fill').disabled = !d;
+  $('truth').value = p.truth; $('trueDate').value = p.trueDate; $('done').checked = p.done;
+  score(); table();
+}
+function score() {
+  const [p, r] = cur(), box = $('diff'); box.replaceChildren(); $('score').textContent = '';
+  if (!r?.data || !p.truth.trim()) return;
+  const c = compare(p.truth, r.data.paragraphs);
+  $('score').textContent = `오타 ${c.errors}자 / 정답 ${c.total}자. 빨강은 정답, 초록은 모델이 읽은 글자`;
+  for (const [k, a, b] of c.ops) box.append(...(k === '=' ? [a] : k === '-' ? [el('del', {}, a)] : k === '+' ? [el('ins', {}, a)] : [el('del', {}, a), el('ins', {}, b)]));
+}
+const normDate = s => { s = (s ?? '').trim(); return !s || s === '없음' ? '없음' : s; };
+function rows() {
+  const out = [];
+  photos.forEach((p, i) => Object.keys(MODELS).forEach(m => {
+    const r = p.results[m]; if (!r) return;
+    const base = {photo:`사진${i + 1}`, model:m, error:r.error}; if (r.error) return out.push(base);
+    const c = p.done && p.truth.trim() ? compare(p.truth, r.data.paragraphs) : null, n = s => r.data.paragraphs.filter(q => q.size === s).length;
+    out.push({...base, c, date:p.trueDate.trim() ? (normDate(r.data.date) === normDate(p.trueDate) ? '맞음' : '틀림') : '-', read:normDate(r.data.date) === '없음' ? '없음' : '읽음',
+      sizes:`${n('large')}/${n('medium')}/${n('small')}`, rating:r.rating || '-', effort:r.effort, cost:cost(m, r.usage), sec:r.ms / 1000});
+  }));
+  return out;
+}
+function tables() {
+  const R = rows(), month = Math.max(+$('monthly').value || 1, 1);
+  const detail = [['사진','모델','오타','정답 글자','줄 수(결과/정답)','문단 순서','크기(큰/보통/작은)','날짜','위치와 크기','장당 비용','시간']];
+  for (const r of R) detail.push(r.error ? [r.photo, MODELS[r.model].name, '실패','-','-','-','-','-','-','-','-'] :
+    [r.photo, MODELS[r.model].name, r.c?.errors ?? '-', r.c?.total ?? '-', r.c ? `${r.c.gotLines}/${r.c.truthLines}` : '-', r.c ? (r.c.orderOk ? '맞음' : '다름') : '-',
+     r.sizes, `${r.read}(${r.date})`, r.rating, '$' + r.cost.toFixed(4), r.sec.toFixed(0) + '초']);
+  const sum = [['모델','생각 깊이','추출한 장수','평균 오타','날짜 맞음','그대로 씀/조금 다듬음/못 씀','장당 비용',`월 ${month}장 비용`]];
+  for (const m of Object.keys(MODELS)) {
+    const a = R.filter(r => r.model === m && !r.error); if (!a.length) continue;
+    const s = a.filter(r => r.c), dt = a.filter(r => r.date !== '-'), avg = a.reduce((t, r) => t + r.cost, 0) / a.length, k = v => a.filter(r => r.rating === v).length;
+    sum.push([MODELS[m].name, [...new Set(a.map(r => r.effort))].join(', '), a.length, s.length ? (s.reduce((t, r) => t + r.c.errors, 0) / s.length).toFixed(1) + ` (${s.length}장)` : '-',
+      dt.length ? `${dt.filter(r => r.date === '맞음').length}/${dt.length}` : '-', `${k('그대로 씀')}/${k('조금 다듬음')}/${k('못 씀')}`, '$' + avg.toFixed(4), '$' + (avg * month).toFixed(2)]);
+  }
+  return [sum, detail];
+}
+function table() {
+  $('tables').replaceChildren(...tables().map(t => el('table', {}, ...t.map((r, i) => el('tr', {}, ...r.map(x => el(i ? 'td' : 'th', {}, String(x))))))));
+}
+
+// ---------- 이벤트 ----------
+$('key').oninput = plan; $('run').onclick = run;
+$('files').onchange = e => addFiles([...e.target.files]);
+$('photo').onchange = $('model').onchange = $('asText').onchange = show;
+$('monthly').oninput = table; window.addEventListener('resize', () => photos.length && show());
+$('rating').onchange = e => { cur()[1].rating = e.target.value; dirty = true; table(); };
+$('truth').oninput = e => { const p = cur()[0]; p.truth = e.target.value; p.done = $('done').checked = false; dirty = true; score(); table(); };
+$('trueDate').oninput = e => { cur()[0].trueDate = e.target.value; dirty = true; table(); };
+$('done').onchange = e => { cur()[0].done = e.target.checked; dirty = true; table(); };
+$('fill').onclick = () => {
+  const [p, r] = cur(); if (p.truth.trim() && !confirm('적어 둔 정답을 지우고 모델 결과로 바꿀까요?')) return;
+  p.truth = r.data.paragraphs.map(q => q.lines.join('\n')).join('\n\n'); p.done = false; dirty = true; show();
+};
+$('copy').onclick = async () => {
+  const md = tables().map(t => t.map((r, i) => `| ${r.join(' | ')} |` + (i ? '' : `\n|${r.map(() => ' --- |').join('')}`)).join('\n')).join('\n\n');
+  try { await navigator.clipboard.writeText(md); say('표를 복사했습니다.'); } catch { window.prompt('복사해 주세요', md); }
+};
+$('save').onclick = () => {
+  const data = photos.map(({name, w, h, truth, trueDate, done, results}) => ({name, w, h, truth, trueDate, done, results}));
+  const a = el('a', {href:URL.createObjectURL(new Blob([JSON.stringify({version:1, photos:data})], {type:'application/json'})), download:`result-${new Date().toISOString().slice(0, 10)}.json`});
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); dirty = false;
+};
+$('load').onchange = async e => {
+  try {
+    const s = JSON.parse(await e.target.files[0].text()); if (s.version !== 1) throw 0;
+    if (dirty && !confirm('저장하지 않은 결과를 버리고 불러올까요?')) return;
+    photos = s.photos; dirty = false; plan(); refresh(); say('불러왔습니다. 그림을 보려면 같은 사진을 다시 골라 주세요.');
+  } catch { say('이 도구에서 저장한 결과 파일이 아닙니다.', true); }
+};
+window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
+</script>
+</body></html>
