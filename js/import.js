@@ -1,10 +1,10 @@
 // 사진 올리기: 사진을 페이지로 먼저 저장하고, 그다음 글자를 읽는다.
-// 읽기에 실패하거나 앱이 도중에 꺼져도 사진은 이미 저장되어 있어 다시 시도할 수 있다.
+// 다 읽으면 글만 남기고 사진은 지운다. 실패하거나 앱이 도중에 꺼지면 사진이 남아 있어 다시 시도할 수 있다.
 
 import { newPage } from './store.js';
 import { preparePhoto } from './photo.js';
 import { readPhoto, resolveDate } from './extract.js';
-import { placeParagraphs } from './layout.js';
+import { toBlocks } from './layout.js';
 import { today } from './ui.js';
 
 export function createImporter(store, onChange) {
@@ -19,10 +19,11 @@ export function createImporter(store, onChange) {
       const photo = await store.getPhoto(id);
       const read = await readPhoto(photo, key);
       usage = read.usage;
-      const blocks = placeParagraphs(read.paragraphs, photo);
+      if (!read.paragraphs.length) throw new Error('이 사진에서 글을 찾지 못했습니다.');
+      const blocks = toBlocks(read.paragraphs);
       await store.updatePage(id, page => {
         const date = page.dateFrom === 'user' ? null : resolveDate(read.date, page.date);
-        return { ...page, blocks, extraction: { state: 'done' }, ...(date && { date, dateFrom: 'text' }) };
+        return { ...page, blocks, photo: null, extraction: { state: 'done' }, ...(date && { date, dateFrom: 'text' }) };
       });
     } catch (error) {
       usage ||= error.usage;
@@ -43,6 +44,14 @@ export function createImporter(store, onChange) {
   return {
     start,
     isRunning: id => running.has(id),
+    // 사진을 남기던 때에 다 읽은 페이지에서 사진을 지운다. 글이 없는 페이지의 사진은 남긴다.
+    async tidy() {
+      for (const page of await store.listPages()) {
+        if (page.photo && page.extraction.state === 'done' && page.blocks.length) {
+          await store.updatePage(page.id, p => ({ ...p, photo: null, blocks: p.blocks.map(({ source, ...b }) => ({ ...b, place: null })) }));
+        }
+      }
+    },
     // 저장한 페이지의 id 목록과 열지 못한 사진 수를 돌려준다.
     async add(files) {
       const ids = [];

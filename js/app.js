@@ -21,7 +21,7 @@ function summary(page) {
   if (text) return text;
   if (!page.photo) return '빈 페이지';
   if (importer.isRunning(page.id)) return '사진 · 글자를 읽는 중';
-  return page.extraction.state === 'done' ? '사진 · 글 없음' : '사진 · 글자를 읽지 못함';
+  return '사진 · 글자를 읽지 못함';
 }
 
 function uploadButton() {
@@ -94,7 +94,7 @@ async function showSettings(mine) {
   app.replaceChildren(
     el('header', {}, el('a', { href: '#/', className: 'back' }, '목록'), el('h1', {}, '설정')),
     el('section', {}, el('h2', {}, 'Gemini API 키'),
-      el('p', {}, '키는 이 휴대폰에만 저장합니다. 사진을 올리면 글자를 읽기 위해 그 사진을 Google Gemini로 보냅니다. 타이핑한 글은 보내지 않습니다.'), form),
+      el('p', {}, '키는 이 휴대폰에만 저장합니다. 사진을 올리면 글자를 읽기 위해 그 사진을 Google Gemini로 보내고, 다 읽으면 앱에서 지웁니다. 글은 보내지 않습니다.'), form),
     el('section', {}, el('h2', {}, '이번 달 AI 사용료'),
       el('p', { className: 'total' }, `$${total.toFixed(2)}`),
       el('p', {}, `글자 읽기 ${sameMonth.length}번. 앱이 토큰 수로 계산한 금액이라 실제 청구액과 조금 다를 수 있습니다.`)));
@@ -142,5 +142,5 @@ openStore().then(opened => {
   store = opened;
   // 글자 읽기가 끝나면 그 페이지나 목록을 보고 있을 때만 화면을 새로 그린다.
   importer = createImporter(store, id => { if (editor ? editor.id === id : app.className === 'list') return route(); });
-  return route();
+  return importer.tidy().catch(console.error).then(route);
 }).catch(fail);
