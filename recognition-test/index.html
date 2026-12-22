@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<!-- 이 페이지는 api.anthropic.com 말고는 어디에도 데이터를 보낼 수 없다 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src https://api.anthropic.com; base-uri 'none'; form-action 'none'">
+<!-- 이 페이지는 Gemini API(generativelanguage.googleapis.com) 말고는 어디에도 데이터를 보낼 수 없다 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'">
 <title>my-diary 인식 사전 시험</title>
 <style>
 :root{--ink:#26231f;--sub:#6d675f;--line:#ddd7cd;--bg:#f7f4ee;--card:#fff;--large:#b3261e;--medium:#1f5fa8;--small:#2c7a3f}
@@ -45,14 +45,14 @@ th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
 </head>
 <body><main>
 <h1>my-diary 인식 사전 시험</h1>
-<p class="sub">사진은 이 브라우저에서 줄인 뒤 Anthropic API로만 보냅니다. API 키는 저장하지 않으며 창을 닫으면 사라집니다.</p>
+<p class="sub">사진은 이 브라우저에서 줄인 뒤 Google Gemini API로만 보냅니다. API 키는 저장하지 않으며 창을 닫으면 사라집니다.<br><strong>결제를 연결한 프로젝트의 키를 쓰세요.</strong> 무료로 쓰면 Google이 일기 내용을 제품 개선에 쓰고 사람이 읽을 수 있습니다.</p>
 
 <section>
 <h2>1. 추출하기</h2>
-<div class="row"><label>API 키 <input type="password" id="key" autocomplete="off" size="36"></label>
+<div class="row"><label>Gemini API 키 <input type="password" id="key" autocomplete="off" size="36"></label>
 <label>사진 <input type="file" id="files" accept="image/jpeg,image/png,image/webp" multiple></label></div>
 <div class="row" id="models"></div>
-<div class="row"><label>생각 깊이(effort) <select id="effort"><option>low</option><option selected>medium</option><option>high</option></select></label>
+<div class="row"><label>생각 깊이 <select id="effort"><option>low</option><option selected>medium</option><option>high</option></select></label>
 <button class="main" id="run" disabled>추출 시작</button><span id="plan" class="sub"></span></div>
 <div id="status" class="sub" role="status"></div>
 </section>
@@ -87,13 +87,13 @@ th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
 </main>
 <script>
 'use strict';
-// 가격: 100만 토큰당 미국 달러 (platform.claude.com 가격표, 2026-12-22 확인)
+// 가격: 100만 토큰당 미국 달러, 유료 기준 (aistudio.google.com/docs/pricing, 2026-12-22 확인). 출력 가격에는 생각 토큰이 들어간다.
 const MODELS = {
-  'claude-opus-5-6':   {name:'Opus 5.6',   input:4,   output:20},
-  'claude-sonnet-5-6': {name:'Sonnet 5.6', input:2,   output:10},
-  'claude-haiku-5-5':  {name:'Haiku 5.5',  input:0.1, output:0.5},
+  'gemini-4-carbon':       {name:'Gemini 4 Carbon',       input:4,   output:20},
+  'gemini-helium':         {name:'Gemini Helium',         input:1.5, output:7.5},
+  'gemini-3.5-flash-lite': {name:'Gemini 3.5 Flash-Lite', input:0.3, output:2.5},
 };
-const MAX_EDGE = 2576, MAX_TOKENS = 4784; // 세 모델 모두 고해상도 등급
+const MAX_EDGE = 3000; // 요청 크기 한도(20MB) 안에서 작은 글씨가 남는 크기
 const SIZE = {large:'큰', medium:'보통', small:'작은'};
 const str = {type:'string'}, int = {type:'integer'};
 const obj = p => ({type:'object', properties:p, required:Object.keys(p), additionalProperties:false});
@@ -102,28 +102,22 @@ const SCHEMA = obj({
   paragraphs: {type:'array', items: obj({
     lines: {type:'array', items:str},
     size: {type:'string', enum:['large','medium','small']},
-    x1:int, y1:int, x2:int, y2:int})},
+    box_2d: {type:'array', items:int, minItems:4, maxItems:4}})},
 });
-const instruction = (w, h) => `이 사진은 한국어로 손글씨를 쓴 다이어리 페이지다. 이미지 크기는 ${w}x${h}픽셀이다. 손으로 쓴 글을 옮겨 적고 각 문단의 위치를 표시하라.
+const INSTRUCTION = `이 사진은 한국어로 손글씨를 쓴 다이어리 페이지다. 손으로 쓴 글을 옮겨 적고 각 문단의 위치를 표시하라.
 
 - 쓰인 그대로 옮긴다. 맞춤법, 띄어쓰기, 어색한 표현을 고치지 않는다. 읽을 수 없는 글자는 한 글자마다 □로 적는다.
 - 서로 떨어져 있거나 글자 크기가 다른 글 덩어리는 다른 문단으로 나눈다. 문단은 사람이 읽는 순서로 놓는다.
 - lines에는 종이에서 줄이 바뀐 곳마다 나눈 줄을 넣는다.
-- x1, y1, x2, y2는 그 문단의 손글씨를 딱 맞게 감싸는 상자의 왼쪽 위와 오른쪽 아래 모서리이며, 이 이미지의 절대 픽셀 좌표다.
+- box_2d는 그 문단의 손글씨를 딱 맞게 감싸는 상자이며 [ymin, xmin, ymax, xmax] 순서로 0-1000으로 정규화한 좌표다.
 - size는 이 페이지 안에서 비교한 글자 크기다. 본문은 medium, 제목처럼 뚜렷이 큰 글씨는 large, 메모처럼 뚜렷이 작은 글씨는 small이다.
 - date는 페이지에 적힌 작성 날짜를 YYYY-MM-DD로 적는다. 연도가 없으면 MM-DD로 적고, 날짜가 없으면 null이다. 추측하지 않는다.
 - 그림, 스티커, 인쇄된 줄과 칸은 옮기지 않는다.`;
 
 // ---------- 계산 ----------
-const pyRound = x => { const f = Math.floor(x), d = x - f; return d > .5 || (d === .5 && f % 2) ? f + 1 : f; };
-function resizedSize(w, h, edge = MAX_EDGE, tokens = MAX_TOKENS) {
-  const c = n => Math.ceil(n / 28);
-  const fits = (a, b) => c(a) * 28 <= edge && c(b) * 28 <= edge && c(a) * c(b) <= tokens;
-  if (fits(w, h)) return [w, h];
-  if (h > w) return resizedSize(h, w, edge, tokens).reverse();
-  const aspect = w / h; let lo = 1, hi = w;
-  while (lo + 1 < hi) { const m = (lo + hi) >> 1; if (fits(m, Math.max(pyRound(m / aspect), 1))) lo = m; else hi = m; }
-  return [lo, Math.max(pyRound(lo / aspect), 1)];
+function fitSize(w, h, edge = MAX_EDGE) {
+  const k = Math.min(1, edge / Math.max(w, h));
+  return [Math.max(Math.round(w * k), 1), Math.max(Math.round(h * k), 1)];
 }
 const chars = s => [...s.normalize('NFC').replace(/\s/g, '')];
 // 글자 단위 편집: [종류, 글자] 목록. '=' 같음, '-' 정답에만 있음, '+' 결과에만 있음, '~' 다른 글자로 읽음
@@ -194,7 +188,7 @@ async function addFiles(files) {
   const failed = [];
   for (const f of files) {
     let d; try { d = await decode(f); } catch { failed.push(f.name); continue; }
-    const [w, h] = resizedSize(d.w, d.h);
+    const [w, h] = fitSize(d.w, d.h);
     const c = el('canvas', {width:w, height:h}), g = c.getContext('2d');
     g.imageSmoothingQuality = 'high'; g.drawImage(d.src, 0, 0, w, h); d.free();
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .92)); // 다시 저장하면서 촬영 위치 정보도 빠진다
@@ -214,20 +208,27 @@ const base64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.o
 
 async function extract(p, model, key, effort) {
   const t0 = performance.now();
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method:'POST',
-    headers:{'content-type':'application/json', 'x-api-key':key, 'anthropic-version':'2026-10-21', 'anthropic-dangerous-direct-browser-access':'true'},
-    body: JSON.stringify({model, max_tokens:16000, output_config:{effort, format:{type:'json_schema', schema:SCHEMA}},
-      messages:[{role:'user', content:[
-        {type:'image', source:{type:'base64', media_type:'image/jpeg', data:await base64(p.blob)}, transformations:{oversized_image:'error'}},
-        {type:'text', text:instruction(p.w, p.h)}]}]}),
+    headers:{'content-type':'application/json', 'x-goog-api-key':key},
+    body: JSON.stringify({
+      contents:[{role:'user', parts:[
+        {inlineData:{mimeType:'image/jpeg', data:await base64(p.blob)}, mediaResolution:{level:'MEDIA_RESOLUTION_ULTRA_HIGH'}},
+        {text:INSTRUCTION}]}],
+      generationConfig:{maxOutputTokens:16000, thinkingConfig:{thinkingLevel:effort.toUpperCase()},
+        responseFormat:{text:{mimeType:'APPLICATION_JSON', schema:SCHEMA}}}}),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(`${res.status} ${body.error?.message || res.statusText}`), {status:res.status});
-  const usage = {input_tokens:body.usage.input_tokens, output_tokens:body.usage.output_tokens};
-  if (body.stop_reason !== 'end_turn') throw Object.assign(new Error(`응답이 완성되지 않음 (${body.stop_reason})`), {usage});
-  const data = JSON.parse(body.content.filter(b => b.type === 'text').at(-1).text);
-  return {data, usage, effort, ms:Math.round(performance.now() - t0), rating:''};
+  const u = body.usageMetadata || {}, c = body.candidates?.[0];
+  const usage = {input_tokens:u.promptTokenCount || 0, output_tokens:(u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)};
+  if (c?.finishReason !== 'STOP') throw Object.assign(new Error(`응답이 완성되지 않음 (${body.promptFeedback?.blockReason || c?.finishReason || '빈 응답'})`), {usage});
+  let raw; try { raw = JSON.parse(c.content.parts.filter(x => !x.thought).map(x => x.text || '').join('')); }
+  catch { throw Object.assign(new Error('응답을 읽을 수 없음 (JSON 오류)'), {usage}); }
+  // 0-1000 좌표를 보낸 사진의 픽셀로 바꿔 둔다
+  const paragraphs = raw.paragraphs.map(({lines, size, box_2d:[y1, x1, y2, x2]}) => ({lines, size,
+    x1:x1 / 1000 * p.w, y1:y1 / 1000 * p.h, x2:x2 / 1000 * p.w, y2:y2 / 1000 * p.h}));
+  return {data:{date:raw.date, paragraphs}, usage, effort, ms:Math.round(performance.now() - t0), rating:''};
 }
 async function run() {
   const jobs = todo(), key = $('key').value.trim(), effort = $('effort').value;
@@ -239,7 +240,7 @@ async function run() {
     catch (e) {
       p.results[m] = {error:e.message}; errors.push(`${label}: ${e.message}`);
       if (e.usage) spent += cost(m, e.usage);
-      if (e.status === 401 || e.status === 403) break; // 키 문제면 나머지도 실패한다
+      if ([401, 402].includes(e.status) || /API key/i.test(e.message)) break; // 키나 잔액 문제면 나머지도 실패한다
     }
     refresh();
   }
