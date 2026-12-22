@@ -6,3 +6,4 @@
 *.webp
 result-*.json
 .env*
+!icons/*.png
