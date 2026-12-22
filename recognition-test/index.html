@@ -89,9 +89,8 @@ th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
 'use strict';
 // 가격: 100만 토큰당 미국 달러, 유료 기준 (aistudio.google.com/docs/pricing, 2026-12-22 확인). 출력 가격에는 생각 토큰이 들어간다.
 const MODELS = {
-  'gemini-4-carbon':       {name:'Gemini 4 Carbon',       input:4,   output:20},
-  'gemini-helium':         {name:'Gemini Helium',         input:1.5, output:7.5},
-  'gemini-3.5-flash-lite': {name:'Gemini 3.5 Flash-Lite', input:0.3, output:2.5},
+  'gemini-helium': {name:'Gemini Helium', input:1.5, output:7.5},
+  'gemini-4-neon': {name:'Gemini 4 Neon', input:3,   output:15},
 };
 const MAX_EDGE = 3000; // 요청 크기 한도(20MB) 안에서 작은 글씨가 남는 크기
 const SIZE = {large:'큰', medium:'보통', small:'작은'};
