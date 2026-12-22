@@ -1,7 +1,8 @@
-import { openStore, newPage } from './store.js';
-import { createImporter } from './import.js';
-import { showTextPage, showPhotoPage } from './editor.js';
-import { el, today, readable } from './ui.js';
+import { openStore, newPage } from './store.js?v=6';
+import { createImporter } from './import.js?v=6';
+import { showTextPage, showPhotoPage } from './editor.js?v=6';
+import { el, today, readable } from './ui.js?v=6';
+import { VERSION } from './version.js?v=6';
 
 const app = document.getElementById('app');
 let store, importer;
@@ -70,7 +71,8 @@ async function showList(mine) {
 
 // ---------- 설정 ----------
 async function showSettings(mine) {
-  const [key, usage] = await Promise.all([store.getSetting('geminiKey'), store.listUsage()]);
+  const [key, usage, pages] = await Promise.all([store.getSetting('geminiKey'), store.listUsage(), store.listPages()]);
+  const last = pages.filter(p => p.extraction?.cells !== undefined).sort((a, b) => b.createdAt - a.createdAt)[0];
   if (mine !== turn) return;
   const month = today().slice(0, 7);
   const sameMonth = usage.filter(u => { const d = new Date(u.at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === month; });
@@ -100,7 +102,9 @@ async function showSettings(mine) {
       el('p', {}, '키는 이 휴대폰에만 저장합니다. 사진을 올리면 글자를 읽기 위해 그 사진을 Google Gemini로 보내고, 다 읽으면 앱에서 지웁니다. 글은 보내지 않습니다.'), form),
     el('section', {}, el('h2', {}, '이번 달 AI 사용료'),
       el('p', { className: 'total' }, `$${total.toFixed(2)}`),
-      el('p', {}, `글자 읽기 ${sameMonth.length}번. 앱이 토큰 수로 계산한 금액이라 실제 청구액과 조금 다를 수 있습니다.`)));
+      el('p', {}, `글자 읽기 ${sameMonth.length}번. 앱이 토큰 수로 계산한 금액이라 실제 청구액과 조금 다를 수 있습니다.`)),
+    el('section', {}, el('h2', {}, '앱 정보'),
+      el('p', {}, `버전 ${VERSION}${last ? ` · 마지막 사진에서 찾은 날짜 칸 ${last.extraction.cells}개` : ''}`)));
 }
 
 // ---------- 이동 ----------

@@ -1,21 +1,23 @@
 // 사진 올리기: 사진을 페이지로 먼저 저장하고, 그다음 글자를 읽는다.
 // 다 읽으면 글만 남기고 사진은 지운다. 실패하거나 앱이 도중에 꺼지면 사진이 남아 있어 다시 시도할 수 있다.
 
-import { newPage } from './store.js';
-import { preparePhoto } from './photo.js';
-import { readPhoto, resolveDate } from './extract.js';
-import { toBlocks } from './layout.js';
-import { today } from './ui.js';
+import { newPage } from './store.js?v=6';
+import { preparePhoto } from './photo.js?v=6';
+import { readPhoto, resolveDate } from './extract.js?v=6';
+import { toBlocks } from './layout.js?v=6';
+import { today } from './ui.js?v=6';
 
 // 읽은 글을 페이지로 만든다. 여러 날이 적힌 위클리는 하루씩 나누고, 아니면 한 페이지로 둔다.
-export function splitByDay(page, { date, paragraphs }) {
-  const blocks = toBlocks(paragraphs), done = { photo: null, extraction: { state: 'done' } };
+export function splitByDay(page, { date, cells, paragraphs }) {
+  const blocks = toBlocks(paragraphs), done = { photo: null, extraction: { state: 'done', cells: cells.length } };
   const byDay = new Map();
-  // 날짜 칸을 알 수 없는 문단은 바로 앞 문단과 같은 날로 본다.
-  let day = paragraphs.map(p => resolveDate(p.day, page.date)).find(Boolean);
-  paragraphs.forEach((p, i) => {
-    day = resolveDate(p.day, page.date) || day;
-    byDay.set(day, [...(byDay.get(day) || []), blocks[i]]);
+  // 문단에 날짜가 없으면 문단의 가운데가 들어 있는 칸의 날짜를, 그것도 없으면 바로 앞 문단의 날짜를 쓴다.
+  const cellOf = ([x1, y1, x2, y2]) => cells.find(({ box: b }) => { const x = (x1 + x2) / 2, y = (y1 + y2) / 2; return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; });
+  const days = paragraphs.map(p => resolveDate(p.day, page.date) || resolveDate(cellOf(p.box)?.day, page.date));
+  let day = days.find(Boolean);
+  blocks.forEach((block, i) => {
+    day = days[i] || day;
+    byDay.set(day, [...(byDay.get(day) || []), block]);
   });
   if (byDay.size > 1) {
     const sheetId = crypto.randomUUID();

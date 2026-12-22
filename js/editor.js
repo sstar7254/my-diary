@@ -1,6 +1,6 @@
 // 페이지 화면. 글이 있는 페이지는 문단을 그 자리에서 고치고, 아직 읽지 못한 사진 페이지는 상태와 다시 시도를 보여준다.
 
-import { el } from './ui.js';
+import { el } from './ui.js?v=6';
 
 // 바뀐 항목을 모아 잠시 뒤 저장한다. 저장은 한 번에 하나씩, 부른 순서대로 한다.
 function autosave(status, write) {
