@@ -1,25 +1,12 @@
 import { openStore, newPage } from './store.js';
+import { createImporter } from './import.js';
+import { showTextPage, showPhotoPage } from './editor.js';
+import { el, today, readable } from './ui.js';
 
 const app = document.getElementById('app');
-let store;
-let editor = null; // 지금 열린 편집 화면. leave()로 남은 글을 저장하고 닫는다.
+let store, importer;
+let editor = null; // 지금 열린 페이지 화면. save()로 남은 글을 저장하고 close()로 닫는다.
 let turn = 0;      // 화면을 빠르게 오갈 때 늦게 끝난 이전 화면을 버린다.
-
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-};
-const pad = n => String(n).padStart(2, '0');
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-const readable = date => {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Intl.DateTimeFormat('ko', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(y, m - 1, d));
-};
-const pageText = page => page.blocks.map(b => b.text).join('\n\n');
 
 // ---------- 목록 ----------
 function installHint() {
@@ -29,82 +16,88 @@ function installHint() {
     el('p', {}, 'Safari의 공유 버튼에서 ‘홈 화면에 추가’를 누르면 됩니다. 브라우저에서 쓴 글은 홈 화면 앱에 보이지 않을 수 있고, 오래 열지 않으면 지워질 수 있습니다.'));
 }
 
+function summary(page) {
+  const text = page.blocks.map(b => b.text).join('\n').trim();
+  if (text) return text;
+  if (!page.photo) return '빈 페이지';
+  if (importer.isRunning(page.id)) return '사진 · 글자를 읽는 중';
+  return page.extraction.state === 'done' ? '사진 · 글 없음' : '사진 · 글자를 읽지 못함';
+}
+
+function uploadButton() {
+  const input = el('input', { type: 'file', accept: 'image/*', multiple: true });
+  const label = el('label', { className: 'button primary' }, '사진 올리기', input);
+  input.onchange = async () => {
+    const files = [...input.files];
+    if (!files.length) return;
+    input.disabled = true;
+    label.firstChild.data = '사진 준비 중';
+    try {
+      const { ids, failed } = await importer.add(files);
+      if (failed) alert(`열지 못한 사진이 ${failed}장 있습니다.`);
+      if (ids.length) navigator.storage?.persist?.().catch(() => {});
+      if (ids.length === 1) location.hash = `#/page/${ids[0]}`;
+      else await route();
+    } catch (error) {
+      console.error(error);
+      alert('사진을 저장하지 못했습니다. 휴대폰 저장 공간을 확인해 주세요.');
+      await route();
+    }
+  };
+  return label;
+}
+
 async function showList(mine) {
   const pages = await store.listPages();
   if (mine !== turn) return;
-  const byDate = Map.groupBy ? Map.groupBy(pages, p => p.date)
-    : pages.reduce((m, p) => m.set(p.date, [...(m.get(p.date) || []), p]), new Map());
+  const byDate = new Map();
+  for (const page of pages) byDate.set(page.date, [...(byDate.get(page.date) || []), page]);
 
   const days = [...byDate].map(([date, group]) => el('section', { className: 'day' },
     el('h2', {}, el('time', { dateTime: date }, readable(date))),
-    el('ul', {}, ...group.map(page => el('li', {},
-      el('a', { href: `#/page/${page.id}` }, pageText(page).trim() || '빈 페이지'))))));
+    el('ul', {}, ...group.map(page => el('li', {}, el('a', { href: `#/page/${page.id}` }, summary(page)))))));
 
   app.className = 'list';
   app.replaceChildren(
-    el('header', {}, el('h1', {}, 'my-diary')),
+    el('header', {}, el('h1', {}, 'my-diary'), el('a', { href: '#/settings' }, '설정')),
     installHint(),
     ...(days.length ? days : [el('p', { className: 'empty' }, '아직 쓴 페이지가 없습니다.')]),
-    el('a', { className: 'new', href: '#/new' }, '새 페이지'));
-  scrollTo(0, 0);
+    el('nav', { className: 'actions' }, uploadButton(), el('a', { className: 'button', href: '#/new' }, '새 페이지')));
 }
 
-// ---------- 편집 ----------
-function showEditor(page, isNew) {
-  const block = page.blocks[0];
-  const status = el('span', { className: 'status', role: 'status' });
-  const date = el('input', { type: 'date', value: page.date, required: true, ariaLabel: '페이지 날짜' });
-  const text = el('textarea', { value: block.text, placeholder: '오늘 있었던 일을 적어 보세요', ariaLabel: '글' });
-  let timer, dirty = false, saving = Promise.resolve(true);
+// ---------- 설정 ----------
+async function showSettings(mine) {
+  const [key, usage] = await Promise.all([store.getSetting('geminiKey'), store.listUsage()]);
+  if (mine !== turn) return;
+  const month = today().slice(0, 7);
+  const sameMonth = usage.filter(u => { const d = new Date(u.at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === month; });
+  const total = sameMonth.reduce((sum, u) => sum + u.cost, 0);
 
-  // 저장은 한 번에 하나씩, 부른 순서대로 한다. 저장에 성공했는지를 돌려준다.
-  function save() {
-    clearTimeout(timer);
-    if (!dirty) return saving;
-    dirty = false;
-    const snapshot = structuredClone(page);
-    return saving = saving.then(async () => {
-      try {
-        await store.savePage(snapshot);
-        if (isNew) {
-          isNew = false;
-          if (location.hash === '#/new') history.replaceState(null, '', `#/page/${page.id}`);
-          navigator.storage?.persist?.().catch(() => {});
-        }
-        if (!dirty) status.textContent = '저장됨';
-        status.classList.remove('error');
-        return true;
-      } catch (error) {
-        dirty = true;
-        status.textContent = '저장하지 못했습니다. 글을 복사해 두세요.';
-        status.classList.add('error');
-        console.error(error);
-        return false;
-      }
-    });
-  }
-  function changed() {
-    // 아무것도 쓰지 않은 새 페이지는 남기지 않는다.
-    if (isNew && !block.text.trim()) { dirty = false; clearTimeout(timer); status.textContent = ''; return; }
-    dirty = true;
-    status.textContent = '저장 중';
-    clearTimeout(timer);
-    timer = setTimeout(save, 300);
-  }
-
-  text.oninput = () => { block.text = text.value; changed(); };
-  date.onchange = () => {
-    if (!date.value) { date.value = page.date; return; }
-    page.date = date.value;
-    changed();
+  const input = el('input', { type: 'password', autocomplete: 'off', placeholder: key ? '저장된 키가 있습니다' : 'Gemini API 키', ariaLabel: 'Gemini API 키' });
+  const status = el('p', { role: 'status', className: 'status' });
+  const form = el('form', {}, input, el('div', { className: 'tools' },
+    el('button', { className: 'primary' }, '키 저장'),
+    ...(key ? [el('button', { type: 'button', onclick: async () => { await store.setSetting('geminiKey', ''); await route(); } }, '키 지우기')] : [])), status);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const value = input.value.trim();
+    if (!/^[\x21-\x7e]+$/.test(value)) { status.textContent = '키를 다시 확인해 주세요.'; return; }
+    try {
+      await store.setSetting('geminiKey', value);
+      input.value = '';
+      input.placeholder = '저장된 키가 있습니다';
+      status.textContent = '저장했습니다.';
+    } catch (error) { console.error(error); status.textContent = '저장하지 못했습니다.'; }
   };
 
-  app.className = 'editor';
+  app.className = 'settings';
   app.replaceChildren(
-    el('header', {}, el('a', { href: '#/', className: 'back' }, '목록'), date, status),
-    text);
-  editor = { save, hash: () => isNew ? '#/new' : `#/page/${page.id}` };
-  if (isNew) text.focus();
+    el('header', {}, el('a', { href: '#/', className: 'back' }, '목록'), el('h1', {}, '설정')),
+    el('section', {}, el('h2', {}, 'Gemini API 키'),
+      el('p', {}, '키는 이 휴대폰에만 저장합니다. 사진을 올리면 글자를 읽기 위해 그 사진을 Google Gemini로 보냅니다. 타이핑한 글은 보내지 않습니다.'), form),
+    el('section', {}, el('h2', {}, '이번 달 AI 사용료'),
+      el('p', { className: 'total' }, `$${total.toFixed(2)}`),
+      el('p', {}, `글자 읽기 ${sameMonth.length}번. 앱이 토큰 수로 계산한 금액이라 실제 청구액과 조금 다를 수 있습니다.`)));
 }
 
 // ---------- 이동 ----------
@@ -118,14 +111,16 @@ async function route() {
       return;
     }
     if (mine !== turn) return;
+    leaving.close();
     editor = null;
   }
   const [, kind, id] = location.hash.split('/');
-  if (kind === 'new') return showEditor(newPage(today()), true);
+  if (kind === 'new') { editor = showTextPage(app, store, newPage(today()), true); return; }
+  if (kind === 'settings') return showSettings(mine);
   if (kind === 'page') {
-    const page = await store.getPage(id);
+    const page = await store.getPage(id), photo = page?.photo && await store.getPhoto(id);
     if (mine !== turn) return;
-    if (page) return showEditor(page, false);
+    if (page) { editor = photo ? showPhotoPage(app, store, importer, page, photo) : showTextPage(app, store, page, false); return; }
     history.replaceState(null, '', '#/');
   }
   return showList(mine);
@@ -135,7 +130,7 @@ function fail(error) {
   console.error(error);
   app.className = 'list';
   app.replaceChildren(el('p', { className: 'empty error', role: 'alert' },
-    '저장 공간을 열지 못했습니다. 개인정보 보호 브라우징이라면 끄고 다시 열어 주세요.'));
+    `저장 공간을 열지 못했습니다. ${error?.message?.includes('my-diary') ? error.message : '개인정보 보호 브라우징이라면 끄고 다시 열어 주세요.'}`));
 }
 
 addEventListener('hashchange', () => route().catch(fail));
@@ -143,4 +138,9 @@ addEventListener('hashchange', () => route().catch(fail));
 addEventListener('pagehide', () => editor?.save());
 document.addEventListener('visibilitychange', () => { if (document.hidden) editor?.save(); });
 
-openStore().then(opened => { store = opened; return route(); }).catch(fail);
+openStore().then(opened => {
+  store = opened;
+  // 글자 읽기가 끝나면 그 페이지나 목록을 보고 있을 때만 화면을 새로 그린다.
+  importer = createImporter(store, id => { if (editor ? editor.id === id : app.className === 'list') return route(); });
+  return route();
+}).catch(fail);
