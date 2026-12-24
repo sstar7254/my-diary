@@ -1,11 +1,11 @@
 // 사진 올리기: 사진을 페이지로 먼저 저장하고, 그다음 글자를 읽는다.
 // 다 읽으면 글만 남기고 사진은 지운다. 실패하거나 앱이 도중에 꺼지면 사진이 남아 있어 다시 시도할 수 있다.
 
-import { newPage } from './store.js?v=7';
-import { preparePhoto } from './photo.js?v=7';
-import { readPhoto, resolveDate } from './extract.js?v=7';
-import { toBlocks } from './layout.js?v=7';
-import { today } from './ui.js?v=7';
+import { newPage } from './store.js?v=8';
+import { preparePhoto } from './photo.js?v=8';
+import { readPhoto, resolveDate } from './extract.js?v=8';
+import { toBlocks } from './layout.js?v=8';
+import { today } from './ui.js?v=8';
 
 // 읽은 글을 페이지로 만든다. 여러 날이 적힌 위클리는 하루씩 나누고, 아니면 한 페이지로 둔다.
 export function splitByDay(page, { date, cells, paragraphs }) {

@@ -1,12 +1,12 @@
-import { openStore, newPage } from './store.js?v=7';
-import { createImporter } from './import.js?v=7';
-import { showTextPage, showPhotoPage } from './editor.js?v=7';
-import { el, today, readable } from './ui.js?v=7';
-import { VERSION } from './version.js?v=7';
+import { openStore, newPage } from './store.js?v=8';
+import { createImporter } from './import.js?v=8';
+import { showTextPage, showPhotoPage } from './editor.js?v=8';
+import { el, today, readable } from './ui.js?v=8';
+import { VERSION } from './version.js?v=8';
 
 const app = document.getElementById('app');
 let store, importer;
-let editor = null; // 지금 열린 페이지 화면. save()로 남은 글을 저장하고 close()로 닫는다.
+let editor = null; // 지금 열린 페이지 화면. unsaved()면 확정하지 않은 배치가 있다. save()로 남은 글을 저장하고 close()로 닫는다.
 let turn = 0;      // 화면을 빠르게 오갈 때 늦게 끝난 이전 화면을 버린다.
 let news = '';     // 목록에 한 번 보여줄 소식
 
@@ -112,11 +112,13 @@ async function route() {
   const mine = ++turn;
   if (editor) {
     const leaving = editor;
-    if (!await leaving.save() && !confirm('저장하지 못한 글이 있습니다. 버리고 나갈까요?')) {
-      // 주소만 되돌린다. 화면을 다시 그리면 저장하지 못한 글이 사라진다.
-      history.replaceState(null, '', leaving.hash());
-      return;
+    // 주소만 되돌린다. 화면을 다시 그리면 저장하지 않은 글과 배치가 사라진다.
+    const stay = () => history.replaceState(null, '', leaving.hash());
+    if (leaving.unsaved?.()) {
+      if (!confirm('배치를 저장하지 않았습니다. 저장하지 않고 나가면 바꾸기 전 배치로 돌아갑니다. 나갈까요?')) return stay();
+      leaving.forget();
     }
+    if (!await leaving.save() && !confirm('저장하지 못한 글이 있습니다. 버리고 나갈까요?')) return stay();
     if (mine !== turn) return;
     leaving.close();
     editor = null;
@@ -141,7 +143,7 @@ function fail(error) {
 }
 
 addEventListener('hashchange', () => route().catch(fail));
-// 앱을 끄거나 다른 앱으로 넘어가기 직전에 남은 글을 저장한다.
+// 앱을 끄거나 다른 앱으로 넘어가기 직전에 남은 글을 저장한다. 확정하지 않은 배치는 저장하지 않는다.
 addEventListener('pagehide', () => editor?.save());
 document.addEventListener('visibilitychange', () => { if (document.hidden) editor?.save(); });
 

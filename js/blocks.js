@@ -2,7 +2,10 @@
 //
 // place: { x, y, w }. 모두 종이 폭을 1로 본 값이다. w가 null이면 글 길이에 맞춘다.
 
-export const SIZES = ['small', 'medium', 'large'];
+// 글자 크기(px). 직접 정한 fontSize가 없으면 사진에서 읽은 3단계로 정한다.
+export const MIN_FONT = 12, MAX_FONT = 48;
+const START = { small: 16, medium: 17, large: 23 };
+export const fontSizeOf = block => block.fontSize ?? START[block.size];
 
 // 나눌 수 있는 자리. 낱말의 시작 위치이고, 띄어 쓴 곳이 없으면 글자마다 나눌 수 있다.
 export function pieces(text) {

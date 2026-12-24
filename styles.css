@@ -18,7 +18,7 @@ main { max-width: 680px; margin: 0 auto; padding: env(safe-area-inset-top) max(2
 .day li a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 12px 0; min-height: 44px; overflow-wrap: anywhere; white-space: pre-line; }
 .empty { margin-top: 40px; color: var(--soft); }
 
-.back { padding: 10px 8px 10px 0; color: var(--accent); font-weight: 600; }
+.back { flex: none; padding: 10px 8px 10px 0; color: var(--accent); font-weight: 600; }
 .editor input { min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: inherit; font: inherit; }
 .status { margin-left: auto; color: var(--soft); font-size: 14px; line-height: 1.4; text-align: right; }
 .error { color: var(--alert); }
@@ -56,12 +56,11 @@ button:disabled { opacity: .4; }
 .editor { display: flex; flex-direction: column; min-height: 100dvh; }
 .editor header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); background: var(--paper); }
 .paper { position: relative; flex: 1; padding: 16px 0 40vh; }
-.block { position: relative; margin: 0 0 .9em; }
+.block { position: relative; margin: 0 0 15px; }
 .block.placed { position: absolute; margin: 0; }
 .paper textarea { display: block; word-break: keep-all; overflow-wrap: anywhere; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; overflow: hidden; resize: none; background: transparent; color: inherit; font: inherit; }
-.paper .large { font-size: 23px; line-height: 1.5; }
-.paper .small { font-size: 16px; color: var(--soft); }
-.paper .ruler { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; white-space: pre; }
+.paper .large { line-height: 1.5; }
+.paper .small { color: var(--soft); }
 
 /* 배치: 고른 문단(.movable)만 끌리고, 나머지를 밀면 화면이 넘어간다 */
 .arranging { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -69,13 +68,22 @@ button:disabled { opacity: .4; }
 .arranging .block { outline: 1px dashed var(--rule); outline-offset: 5px; cursor: pointer; }
 .arranging .selected { z-index: 1; outline: 2px solid var(--accent); }
 .arranging .movable { touch-action: none; cursor: move; }
-.arranging .moving { opacity: .75; }
+.arranging .moving { opacity: .85; will-change: transform; }
 .grip { position: absolute; right: -20px; bottom: -20px; width: 44px; height: 44px; touch-action: none; cursor: ew-resize; }
 .grip::after { content: ""; position: absolute; inset: 13px; border: 2px solid #fff; border-radius: 50%; background: var(--accent); }
 .words { white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
 .word { padding: 3px 0; border-bottom: 2px dotted var(--accent); cursor: pointer; }
+.merging .block:not(.selected) { outline-color: var(--accent); }
+.save { flex: none; margin-left: auto; padding: 0 18px; }
+.editor header:has(.save:not([hidden])) .status:not(.error) { display: none; }
+.undo { font-size: 22px; }
 .arrange-bar { position: fixed; z-index: 2; right: max(20px, env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
-.arrange-bar.open { right: 0; bottom: 0; left: 0; flex-direction: column; padding: 10px max(20px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); border-top: 1px solid var(--rule); background: var(--paper); }
-.arrange-bar .row { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 640px; margin: 0 auto; }
-.arrange-bar .row + .row button { flex: 1; padding: 0; }
-.guide { flex: 1; color: var(--soft); font-size: 14px; line-height: 1.4; }
+/* 배치 도구 막대. 도구가 늘어 폭을 넘으면 옆으로 밀어 본다 */
+.arrange-bar.open { right: 0; left: 0; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; padding: 4px; gap: 0; border: 1px solid var(--rule); border-radius: 16px; background: #fff; box-shadow: 0 4px 18px rgb(42 39 35 / .14); overflow-x: auto; scrollbar-width: none; }
+.arrange-bar.open::-webkit-scrollbar { display: none; }
+.group { display: flex; flex: none; }
+.group + .group { margin-left: 4px; padding-left: 4px; border-left: 1px solid var(--rule); }
+.group button { min-width: 44px; padding: 0 10px; border: 0; border-radius: 12px; background: none; }
+.group button[aria-pressed="true"] { background: #e4ece8; color: var(--accent); font-weight: 600; }
+.font-size { align-self: center; min-width: 26px; text-align: center; font-size: 16px; font-variant-numeric: tabular-nums; }
+.arrange-bar button { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
