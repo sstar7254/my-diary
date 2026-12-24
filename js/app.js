@@ -1,8 +1,8 @@
-import { openStore, newPage } from './store.js?v=6';
-import { createImporter } from './import.js?v=6';
-import { showTextPage, showPhotoPage } from './editor.js?v=6';
-import { el, today, readable } from './ui.js?v=6';
-import { VERSION } from './version.js?v=6';
+import { openStore, newPage } from './store.js?v=7';
+import { createImporter } from './import.js?v=7';
+import { showTextPage, showPhotoPage } from './editor.js?v=7';
+import { el, today, readable } from './ui.js?v=7';
+import { VERSION } from './version.js?v=7';
 
 const app = document.getElementById('app');
 let store, importer;

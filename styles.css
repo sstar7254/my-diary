@@ -55,7 +55,27 @@ button:disabled { opacity: .4; }
 
 .editor { display: flex; flex-direction: column; min-height: 100dvh; }
 .editor header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); background: var(--paper); }
-.paper { flex: 1; padding: 16px 0 40vh; }
-.paper textarea { display: block; word-break: keep-all; overflow-wrap: anywhere; width: 100%; margin: 0 0 .9em; padding: 0; border: 0; outline: 0; overflow: hidden; resize: none; background: transparent; color: inherit; font: inherit; }
+.paper { position: relative; flex: 1; padding: 16px 0 40vh; }
+.block { position: relative; margin: 0 0 .9em; }
+.block.placed { position: absolute; margin: 0; }
+.paper textarea { display: block; word-break: keep-all; overflow-wrap: anywhere; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; overflow: hidden; resize: none; background: transparent; color: inherit; font: inherit; }
 .paper .large { font-size: 23px; line-height: 1.5; }
 .paper .small { font-size: 16px; color: var(--soft); }
+.paper .ruler { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; white-space: pre; }
+
+/* 배치: 고른 문단(.movable)만 끌리고, 나머지를 밀면 화면이 넘어간다 */
+.arranging { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.arranging textarea { pointer-events: none; }
+.arranging .block { outline: 1px dashed var(--rule); outline-offset: 5px; cursor: pointer; }
+.arranging .selected { z-index: 1; outline: 2px solid var(--accent); }
+.arranging .movable { touch-action: none; cursor: move; }
+.arranging .moving { opacity: .75; }
+.grip { position: absolute; right: -20px; bottom: -20px; width: 44px; height: 44px; touch-action: none; cursor: ew-resize; }
+.grip::after { content: ""; position: absolute; inset: 13px; border: 2px solid #fff; border-radius: 50%; background: var(--accent); }
+.words { white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+.word { padding: 3px 0; border-bottom: 2px dotted var(--accent); cursor: pointer; }
+.arrange-bar { position: fixed; z-index: 2; right: max(20px, env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+.arrange-bar.open { right: 0; bottom: 0; left: 0; flex-direction: column; padding: 10px max(20px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); border-top: 1px solid var(--rule); background: var(--paper); }
+.arrange-bar .row { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 640px; margin: 0 auto; }
+.arrange-bar .row + .row button { flex: 1; padding: 0; }
+.guide { flex: 1; color: var(--soft); font-size: 14px; line-height: 1.4; }

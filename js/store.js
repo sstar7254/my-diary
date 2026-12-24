@@ -14,7 +14,7 @@
 // 페이지: { id, date: 'YYYY-MM-DD', dateFrom, noteType, blocks, photo, extraction, sheetId, createdAt, updatedAt }
 //   dateFrom    날짜의 출처. 'today' | 'photo' | 'text' | 'user'
 //   blocks      [{ id, text, size: 'large' | 'medium' | 'small', place }]. 놓인 순서대로 둔다
-//     place     직접 옮긴 자리(ticket4). null이면 위에서부터 순서대로 흐르는 글
+//     place     직접 옮긴 자리 { x, y, w }. 종이 폭을 1로 본 값이고 w가 null이면 글 길이에 맞춘다. place가 null이면 위에서부터 순서대로 흐르는 글
 //   photo       글자를 읽을 사진의 크기 { w, h }. 다 읽으면 사진을 지우고 null이 된다
 //   extraction  글자 추출 상태 { state: 'pending' | 'failed' | 'done', message }. 타이핑한 페이지는 null
 //   sheetId     위클리처럼 여러 날이 적힌 사진 한 장을 하루씩 나눴을 때, 같은 사진에서 나온 페이지끼리 같은 값. 아니면 null
